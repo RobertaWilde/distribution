@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"mime"
@@ -16,6 +17,7 @@ import (
 	"github.com/distribution/distribution/v3/manifest/ocischema"
 	"github.com/distribution/distribution/v3/manifest/schema2"
 	"github.com/distribution/distribution/v3/registry/api/errcode"
+	"github.com/distribution/distribution/v3/registry/immutable"
 	"github.com/distribution/distribution/v3/registry/storage"
 	"github.com/distribution/distribution/v3/registry/storage/driver"
 	"github.com/distribution/reference"
@@ -301,6 +303,45 @@ func (imh *manifestHandler) PutManifest(w http.ResponseWriter, r *http.Request) 
 		options = append(options, distribution.WithTag(imh.Tag))
 	}
 
+	// Enforce tag immutability before anything is stored: a tag that
+	// already exists must keep pointing at the same manifest digest.
+	immutabilityReserved := false
+	if imh.App.immutable != nil && imh.Tag != "" {
+		repoName := imh.Repository.Named().Name()
+		tagService := imh.Repository.Tags(imh)
+		err := imh.App.immutable.CheckTag(imh, repoName, imh.Tag, imh.Digest,
+			func(ctx context.Context) (digest.Digest, error) {
+				desc, err := tagService.Get(ctx, imh.Tag)
+				if err != nil {
+					var tagUnknown distribution.ErrTagUnknown
+					if errors.As(err, &tagUnknown) {
+						return "", immutable.ErrTagUnknown
+					}
+					return "", err
+				}
+				return desc.Digest, nil
+			})
+		if err != nil {
+			var rej *immutable.Rejection
+			if errors.As(err, &rej) {
+				dcontext.GetLogger(imh).Warnf("rejecting manifest push: %v", rej)
+				imh.Errors = append(imh.Errors, errcode.ErrorCodeDenied.WithDetail(rej.Error()))
+			} else {
+				dcontext.GetLogger(imh).Errorf("immutability check failed closed: %v", err)
+				imh.Errors = append(imh.Errors, errcode.ErrorCodeUnknown.WithDetail(err))
+			}
+			return
+		}
+		immutabilityReserved = true
+		// If anything below fails to reach storage, roll back the
+		// reservation so the tag is not left blocked.
+		defer func() {
+			if immutabilityReserved {
+				imh.App.immutable.Release(repoName, imh.Tag, imh.Digest)
+			}
+		}()
+	}
+
 	if err := imh.applyResourcePolicy(manifest); err != nil {
 		imh.Errors = append(imh.Errors, err)
 		return
@@ -355,6 +396,9 @@ func (imh *manifestHandler) PutManifest(w http.ResponseWriter, r *http.Request) 
 		}
 
 	}
+
+	// The push reached storage; the validator keeps the association.
+	immutabilityReserved = false
 
 	// Construct a canonical url for the uploaded manifest.
 	ref, err := reference.WithDigest(imh.Repository.Named(), imh.Digest)
@@ -473,6 +517,9 @@ func (imh *manifestHandler) DeleteManifest(w http.ResponseWriter, r *http.Reques
 			}
 			return
 		}
+		if imh.App.immutable != nil {
+			imh.App.immutable.Invalidate(imh.Repository.Named().Name(), imh.Tag)
+		}
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
@@ -521,6 +568,8 @@ func (imh *manifestHandler) DeleteManifest(w http.ResponseWriter, r *http.Reques
 				mu.Lock()
 				errs = append(errs, err)
 				mu.Unlock()
+			} else if imh.App.immutable != nil {
+				imh.App.immutable.Invalidate(imh.Repository.Named().Name(), tag)
 			}
 			return nil
 		})

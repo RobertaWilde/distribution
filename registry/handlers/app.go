@@ -29,6 +29,7 @@ import (
 	"github.com/distribution/distribution/v3/registry/api/errcode"
 	v2 "github.com/distribution/distribution/v3/registry/api/v2"
 	"github.com/distribution/distribution/v3/registry/auth"
+	"github.com/distribution/distribution/v3/registry/immutable"
 	registrymiddleware "github.com/distribution/distribution/v3/registry/middleware/registry"
 	repositorymiddleware "github.com/distribution/distribution/v3/registry/middleware/repository"
 	"github.com/distribution/distribution/v3/registry/proxy"
@@ -90,6 +91,10 @@ type App struct {
 	// deleteEnabled is true if the registry is configured to enable deletions.
 	deleteEnabled bool
 
+	// immutable enforces tag immutability on manifest pushes when the
+	// validation.immutabletags configuration enables it. nil when disabled.
+	immutable *immutable.Validator
+
 	cancel context.CancelFunc
 
 	purgerDone <-chan struct{}
@@ -106,6 +111,11 @@ func NewApp(ctx context.Context, config *configuration.Configuration) *App {
 		cancel:  cancel,
 		router:  v2.RouterWithPrefix(config.HTTP.Prefix),
 		isCache: config.Proxy.RemoteURL != "",
+	}
+
+	if config.Validation.ImmutableTags.Enabled {
+		app.immutable = immutable.New(config.Validation.ImmutableTags.MaxEntries, maxManifestBodySize)
+		dcontext.GetLogger(ctx).Info("tag immutability enforcement enabled")
 	}
 
 	// Register the handler dispatchers.

@@ -328,6 +328,9 @@ validation:
         - ^https?://www\.example\.com/
     indexes:
       platforms: List
+  immutabletags:
+    enabled: false
+    maxentries: 10000
       platformlist:
       - architecture: amd64
         os: linux
@@ -1465,6 +1468,31 @@ in the `platformlist` array, it may still be accepted by the registry.
 
 Each platform is a map with two keys, `os` and `architecture`, as defined in the
 [OCI Image Index specification](https://github.com/opencontainers/image-spec/blob/main/image-index.md#image-index-property-descriptions).
+
+### `immutabletags`
+
+```yaml
+validation:
+  immutabletags:
+    enabled: true
+    maxentries: 10000
+```
+
+Use the `immutabletags` subsection to enforce tag immutability. When
+`enabled` is `true`, a tag that has been pushed cannot be overwritten with a
+manifest whose digest differs from the digest the tag currently points to:
+the push is denied with a `403` response. Repeating a push of identical
+content under the same tag remains allowed. To move a tag, delete it first
+and then push the new content.
+
+The `maxentries` option sets a hard cap on the number of tag associations
+the validator keeps in memory; the least recently used associations are
+evicted beyond the cap and re-validated against storage on the next push.
+It defaults to `10000`.
+
+Every validation decision is exported through the
+`registry_immutability_decisions_total` Prometheus counter, labeled by
+decision (`allowed`/`rejected`) and reason, and rejections are logged.
 
 ## Example: Development configuration
 

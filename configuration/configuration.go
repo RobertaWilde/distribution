@@ -757,6 +757,22 @@ type Validation struct {
 
 	// Manifests configures manifest validation.
 	Manifests ValidationManifests `yaml:"manifests,omitempty"`
+
+	// ImmutableTags configures tag immutability enforcement.
+	ImmutableTags ImmutableTags `yaml:"immutabletags,omitempty"`
+}
+
+// ImmutableTags configures the tag immutability validator. When enabled,
+// once a tag is pushed it can never be re-associated with a different
+// manifest digest; attempts to overwrite a tag are denied.
+type ImmutableTags struct {
+	// Enabled turns on tag immutability enforcement.
+	Enabled bool `yaml:"enabled,omitempty"`
+
+	// MaxEntries is the hard cap on the number of tag associations kept in
+	// the in-memory validation cache. A non-positive value selects a
+	// default of 10000 entries.
+	MaxEntries int `yaml:"maxentries,omitempty"`
 }
 
 // ValidationManifests configures validation rules for manifests pushed to the registry.
