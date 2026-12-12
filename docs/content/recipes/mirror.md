@@ -158,3 +158,13 @@ Save the file and reload Docker for the change to take effect.
 >
 > It's telling you that the file doesn't exist yet in the local cache and is
 > being pulled from upstream.
+
+## Verify a replaced mirror
+
+Replacing `proxy.remoteurl` changes the upstream source but does not by itself
+pin artifact content. For build inputs and mirrored release artifacts that
+must remain trustworthy after a source replacement, use the
+[verified mirror pull guide](./mirror-integrity.md). It provides pinned
+SHA-256 lockfiles, ordered mirror fallback, atomic content-addressed caching,
+concurrent pull coordination, JSONL root-cause audit events, and a rolling
+seven-day integrity report.

@@ -51,7 +51,7 @@ BINARIES=$(addprefix bin/,$(COMMANDS))
 TESTFLAGS ?= -v $(TESTFLAGS_RACE)
 TESTFLAGS_PARALLEL ?= 8
 
-.PHONY: all build binaries clean test test-race test-full integration conformance conformance-inmemory conformance-filesystem test-coverage validate lint validate-git validate-vendor vendor mod-outdated image validate-authors authors
+.PHONY: all build binaries clean test test-race test-mirror-guard test-full integration conformance conformance-inmemory conformance-filesystem test-coverage validate lint validate-git validate-vendor vendor mod-outdated image validate-authors authors
 .DEFAULT: all
 
 .PHONY: FORCE
@@ -104,6 +104,10 @@ test: ## run tests, except integration test with test.short
 test-race: ## run tests, except integration test with test.short and race
 	@echo "$(WHALE) $@"
 	@go test ${GO_TAGS} -race -test.short ${TESTFLAGS} $(filter-out ${INTEGRATION_PACKAGE},${PACKAGES})
+
+test-mirror-guard: ## run mirrorguard integrity, fallback, concurrency, and budget tests with race detector
+	@echo "$(WHALE) $@"
+	@go test ${GO_TAGS} -race -count=1 ./registry/mirrorguard/... ./cmd/mirrorguard/...
 
 test-full: ## run tests, except integration tests
 	@echo "$(WHALE) $@"
